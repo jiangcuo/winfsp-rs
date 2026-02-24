@@ -11,6 +11,16 @@ static HEADER: &str = r#"
 #include <winfsp/launch.h>
 "#;
 
+// GNU/MinGW: pre-include windows.h then undef conflicting intrinsic macros
+// before winfsp headers pull in fsctl.h (which redeclares them as functions).
+static HEADER_GNU: &str = r#"
+#include <windows.h>
+#undef _ReadWriteBarrier
+#include <winfsp/winfsp.h>
+#include <winfsp/fsctl.h>
+#include <winfsp/launch.h>
+"#;
+
 #[cfg(not(feature = "system"))]
 fn local() -> String {
     let project_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -132,8 +142,9 @@ fn main() {
     if !Path::new(&bindings_path_str).exists() {
         let gen_h_path = out_dir.join("gen.h");
         let mut gen_h = File::create(&gen_h_path).expect("could not create file");
+        let header = if target_env == "gnu" { HEADER_GNU } else { HEADER };
         gen_h
-            .write_all(HEADER.as_bytes())
+            .write_all(header.as_bytes())
             .expect("could not write header file");
 
         let bindings = bindgen::Builder::default()
@@ -150,6 +161,17 @@ fn main() {
             .clang_arg(link_include);
 
         let bindings = bindings.clang_arg(&format!("--target={}", clang_target));
+
+        // GNU/MinGW compatibility fixes for bindgen:
+        // 1. `static_assert` is `_Static_assert` in C11; MSVC headers define it, MinGW don't.
+        // 2. MinGW's intrin-impl.h defines `_ReadWriteBarrier` as a 0-arg macro, which
+        //    conflicts with fsctl.h's `void _ReadWriteBarrier(void);` function declaration.
+        let bindings = if target_env == "gnu" {
+            bindings
+                .clang_arg("-Dstatic_assert=_Static_assert")
+        } else {
+            bindings
+        };
 
         let bindings = bindings
             .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))

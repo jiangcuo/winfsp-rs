@@ -105,18 +105,27 @@ fn main() {
     #[cfg(not(feature = "system"))]
     let link_include = local();
 
-    println!("cargo:rustc-link-lib=dylib=delayimp");
+    // delayimp + /DELAYLOAD are MSVC-only (GNU linker doesn't support them)
+    let is_msvc = target_env == "msvc";
+    if is_msvc {
+        println!("cargo:rustc-link-lib=dylib=delayimp");
+    }
 
     // Architecture-specific configuration
     let (winfsp_lib, clang_target) = match (target_arch.as_str(), target_env.as_str()) {
         ("x86_64", "msvc") => ("winfsp-x64", "x86_64-pc-windows-msvc"),
         ("x86", "msvc") => ("winfsp-x86", "x86-pc-windows-msvc"),
         ("aarch64", "msvc") => ("winfsp-a64", "aarch64-pc-windows-msvc"),
+        ("x86_64", "gnu") => ("winfsp-x64", "x86_64-pc-windows-gnu"),
+        ("x86", "gnu") => ("winfsp-x86", "i686-pc-windows-gnu"),
+        ("aarch64", "gnu") => ("winfsp-a64", "aarch64-pc-windows-gnu"),
         _ => panic!("unsupported triple {}", env::var("TARGET").unwrap()),
     };
 
     println!("cargo:rustc-link-lib=dylib={}", winfsp_lib);
-    println!("cargo:rustc-link-arg=/DELAYLOAD:{}.dll", winfsp_lib);
+    if is_msvc {
+        println!("cargo:rustc-link-arg=/DELAYLOAD:{}.dll", winfsp_lib);
+    }
 
     let bindings_path_str = out_dir.join("bindings.rs");
 

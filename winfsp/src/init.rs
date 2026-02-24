@@ -130,6 +130,9 @@ pub fn winfsp_link_delayload() {
         } else {
             panic!("unsupported architecture")
         }
+    } else if cfg!(all(target_os = "windows", target_env = "gnu")) {
+        // GNU linker does not support /DELAYLOAD — DLL will be loaded at process start.
+        // This is fine as long as winfsp-x64.dll is present at runtime.
     } else {
         panic!("unsupported triple")
     }
